@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cat VTuber Rig</title>
+  <meta name="description" content="A 2D VTuber rig of a black tabby cat: webcam face tracking, mic lip-sync and OBS-ready backgrounds, all in the browser." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sometype+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root { --ink: #ece6dc; --muted: #a49c90; --panel: rgba(22, 20, 22, 0.86); --line: rgba(236, 230, 220, 0.14); --accent: #e0a645; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; font-family: "Sometype Mono", ui-monospace, monospace; color: var(--ink); }
+    body { background: transparent; }
+    body[data-bg="checker"] { background: #1b191b; background-image: conic-gradient(#232023 25%, #1b191b 0 50%, #232023 0 75%, #1b191b 0); background-size: 32px 32px; }
+    body[data-bg="green"] { background: #00ff00; }
+    body[data-bg="blue"] { background: #0000ff; }
+    body[data-bg="magenta"] { background: #ff00ff; }
+    body[data-bg="room"] { background: radial-gradient(ellipse at 50% 35%, #3a3138, #171416 70%); }
+    canvas#stage { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: grab; touch-action: none; }
+    canvas#stage:active { cursor: grabbing; }
+
+    .panel { position: fixed; top: 16px; left: 16px; width: 300px; max-height: calc(100vh - 32px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 16px 12px; backdrop-filter: blur(10px); font-size: 12px; line-height: 1.45; }
+    .panel[hidden] { display: none; }
+    .panel h1 { font-size: 14px; margin: 0 0 2px; font-weight: 600; letter-spacing: 0.02em; }
+    .panel .sub { color: var(--muted); margin: 0 0 12px; }
+    .group { border-top: 1px solid var(--line); padding: 10px 0; }
+    .label { color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; font-size: 10px; margin-bottom: 6px; display: flex; justify-content: space-between; }
+    .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+    button, .seg label { font: inherit; color: var(--ink); background: rgba(255,255,255,0.05); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; cursor: pointer; text-align: center; }
+    button:hover, .seg label:hover { border-color: rgba(236,230,220,0.35); }
+    .seg input { position: absolute; opacity: 0; pointer-events: none; }
+    .seg input:checked + span { color: #19161a; }
+    .seg label:has(input:checked) { background: var(--accent); border-color: var(--accent); color: #19161a; }
+    .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .row { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+    .row > * { flex: 1; }
+    .check { display: flex; gap: 8px; align-items: center; cursor: pointer; margin-top: 6px; }
+    .check input { accent-color: var(--accent); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .meter { height: 4px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden; margin-top: 6px; }
+    .meter span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 60ms linear; }
+    .status { color: var(--muted); min-height: 1.4em; margin-top: 6px; }
+    .status.err { color: #ff8a7a; }
+    kbd { font: inherit; font-size: 10px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--muted); }
+    details summary { cursor: pointer; color: var(--muted); }
+    details p, details li { color: var(--muted); }
+    details ol { padding-left: 18px; margin: 6px 0; }
+    code { font: inherit; color: var(--ink); }
+    video#cam { position: fixed; right: 16px; bottom: 16px; width: 200px; border-radius: 10px; border: 1px solid var(--line); transform: scaleX(-1); opacity: 0.9; }
+    video#cam[hidden] { display: none; }
+    .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); padding: 8px 14px; border-radius: 999px; font-size: 12px; opacity: 0; transition: opacity 0.3s; pointer-events: none; }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body data-bg="checker">
+  <canvas id="stage" aria-label="Animated cat avatar"></canvas>
+  <video id="cam" playsinline muted hidden></video>
+
+  <aside class="panel" id="panel">
+    <h1>Cat VTuber Rig</h1>
+    <p class="sub">Drag to move, scroll to resize. <kbd>H</kbd> hides this panel.</p>
+
+    <div class="group">
+      <div class="label">Tracking</div>
+      <div class="seg" role="radiogroup" aria-label="Tracking source">
+        <label><input type="radio" name="mode" value="camera" /><span>Camera</span></label>
+        <label><input type="radio" name="mode" value="mouse" checked /><span>Mouse</span></label>
+        <label><input type="radio" name="mode" value="idle" /><span>Idle</span></label>
+      </div>
+      <label class="check"><input type="checkbox" id="mirror" checked /> Mirror (move like a mirror)</label>
+      <label class="check"><input type="checkbox" id="preview" /> Show camera preview</label>
+      <div class="row"><button id="recenter" type="button">Recenter head</button></div>
+      <div class="status" id="trackStatus"></div>
+    </div>
+
+    <div class="group">
+      <div class="label">Lip-sync <span id="micLabel">off</span></div>
+      <label class="check"><input type="checkbox" id="mic" /> Open mouth from microphone</label>
+      <div class="label" style="margin-top:8px">Mic sensitivity</div>
+      <input type="range" id="micGain" min="1" max="40" value="14" aria-label="Microphone sensitivity" />
+      <div class="meter" aria-hidden="true"><span id="micMeter"></span></div>
+    </div>
+
+    <div class="group">
+      <div class="label">Background</div>
+      <div class="seg" role="radiogroup" aria-label="Background">
+        <label><input type="radio" name="bg" value="checker" checked /><span>Clear</span></label>
+        <label><input type="radio" name="bg" value="green" /><span>Green</span></label>
+        <label><input type="radio" name="bg" value="blue" /><span>Blue</span></label>
+        <label><input type="radio" name="bg" value="room" /><span>Room</span></label>
+      </div>
+      <div class="row"><button id="resetView" type="button">Reset size &amp; position</button></div>
+    </div>
+
+    <div class="group">
+      <div class="label">Actions</div>
+      <div class="row">
+        <button type="button" data-act="waveL">Wave <kbd>1</kbd></button>
+        <button type="button" data-act="waveR">Wave <kbd>2</kbd></button>
+      </div>
+      <div class="row">
+        <button type="button" data-act="happy">Happy <kbd>3</kbd></button>
+        <button type="button" data-act="wink">Wink <kbd>4</kbd></button>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="label">PNGTuber export</div>
+      <button id="export" type="button" style="width:100%">Download idle / blink / talk PNGs</button>
+    </div>
+
+    <div class="group">
+      <details>
+        <summary>Using it in OBS</summary>
+        <ol>
+          <li><b>Easiest:</b> open this page in Chrome, pick <b>Camera</b> and <b>Green</b>, then add a <i>Window Capture</i> in OBS with a <i>Chroma Key</i> filter.</li>
+          <li><b>Transparent:</b> add a <i>Browser Source</i> with this URL plus <code>?obs</code> (hides the panel, clear background). It runs the idle animation. Browser sources can't ask for camera or mic permission unless OBS is launched with <code>--use-fake-ui-for-media-stream</code>; then add <code>&amp;mode=camera&amp;mic</code>.</li>
+          <li><b>PNGTuber apps:</b> use the export button and load the four PNGs into your PNGTuber app.</li>
+        </ol>
+        <p>URL options: <code>?obs</code>, <code>?bg=green</code>, <code>?mode=camera</code>, <code>?mic</code>.</p>
+      </details>
+    </div>
+  </aside>
+  <div class="toast" id="toast" role="status"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
